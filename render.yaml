@@ -1,0 +1,19 @@
+# Render Blueprint: create the service from this repo in the Render dashboard.
+services:
+  - type: worker
+    name: smm-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: SMM_API_KEY
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+      - key: SMM_API_URL
+        value: https://smmgen.com/api/v2
+      - key: MARKUP_PERCENT
+        value: "30"
+      - key: DB_PATH
+        value: bot.db
