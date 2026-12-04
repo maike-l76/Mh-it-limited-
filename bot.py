@@ -139,6 +139,7 @@ async def refresh_catalog(bot_data: dict) -> None:
     for item in raw:
         sid = int(item.get("service") or item.get("id"))
         catalog[sid] = {
+            "name": str(item.get("name", "")),
             "rate": Decimal(str(item["rate"])),
             "min": int(item["min"]),
             "max": int(item["max"]),
@@ -349,6 +350,32 @@ async def panel_balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(f"প্যানেল ব্যালেন্স: {data.get('balance')} {data.get('currency')}")
 
 
+async def catalog(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin only: list every service the panel offers, to pick IDs for services.json."""
+    if not is_admin(update.effective_user.id):
+        return
+    try:
+        await ensure_catalog(context.bot_data)
+    except (httpx.HTTPError, SmmError, KeyError, ValueError):
+        log.exception("could not load service list")
+        await update.message.reply_text("সার্ভিস তালিকা আনা যাচ্ছে না।")
+        return
+    lines = [
+        f"{sid} | {info['name']} | rate {info['rate']} | min {info['min']} | max {info['max']}"
+        for sid, info in sorted(context.bot_data["catalog"].items())
+    ]
+    chunk, chunks = "", []
+    for line in lines:
+        if len(chunk) + len(line) + 1 > 3500:
+            chunks.append(chunk)
+            chunk = ""
+        chunk += line + "\n"
+    if chunk:
+        chunks.append(chunk)
+    for text in chunks:
+        await update.message.reply_text(text)
+
+
 # ---------- startup ----------
 
 async def post_init(app: Application):
@@ -384,6 +411,7 @@ def main():
     app.add_handler(CommandHandler("status", status))
     app.add_handler(CommandHandler("credit", credit))
     app.add_handler(CommandHandler("panelbalance", panel_balance))
+    app.add_handler(CommandHandler("catalog", catalog))
     app.run_polling()
 
 
