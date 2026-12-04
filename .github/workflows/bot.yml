@@ -2,12 +2,12 @@ name: SMM bot
 
 on:
   schedule:
-    # Every 6 hours. Each run keeps the bot polling for just under 6 hours.
+    # Backup start in case the chain below ever breaks.
     - cron: "0 */6 * * *"
   workflow_dispatch:
 
-# Only one run at a time. A new run waits for the current one to finish,
-# so two bots never poll the same Telegram token (that causes errors).
+# One run at a time. A new run waits for the current one, so two bots
+# never poll the same Telegram token.
 concurrency:
   group: smm-bot
   cancel-in-progress: false
@@ -15,10 +15,10 @@ concurrency:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    # GitHub hard limit is 360 minutes per job.
     timeout-minutes: 350
     permissions:
       contents: read
+      actions: write   # needed to start the next run
     steps:
       - uses: actions/checkout@v4
 
@@ -46,9 +46,9 @@ jobs:
           SMM_API_URL: ${{ vars.SMM_API_URL }}
           DB_PATH: bot.db
         run: |
-          # Stop the bot cleanly (SIGINT) after 5h50m, then finish the job green.
+          # Stop cleanly (SIGINT) after 5h45m, then finish the job green.
           set +e
-          timeout --signal=INT 5h50m python bot.py
+          timeout --signal=INT 5h45m python bot.py
           code=$?
           echo "bot exited with code $code"
           # 124 = stopped by timeout (expected). 0 or 130 = clean stop.
@@ -63,3 +63,10 @@ jobs:
         with:
           path: bot.db
           key: bot-db-${{ github.run_id }}
+
+      - name: Start the next run
+        # Runs only if the bot stopped cleanly, so a crash does not loop forever.
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run bot.yml --ref "$GITHUB_REF_NAME"
