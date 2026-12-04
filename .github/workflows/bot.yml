@@ -1,0 +1,65 @@
+name: SMM bot
+
+on:
+  schedule:
+    # Every 6 hours. Each run keeps the bot polling for just under 6 hours.
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+# Only one run at a time. A new run waits for the current one to finish,
+# so two bots never poll the same Telegram token (that causes errors).
+concurrency:
+  group: smm-bot
+  cancel-in-progress: false
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    # GitHub hard limit is 360 minutes per job.
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore bot database
+        uses: actions/cache/restore@v4
+        with:
+          path: bot.db
+          key: bot-db-${{ github.run_id }}
+          restore-keys: |
+            bot-db-
+
+      - name: Run bot
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          SMM_API_KEY: ${{ secrets.SMM_API_KEY }}
+          ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
+          MARKUP_PERCENT: ${{ vars.MARKUP_PERCENT }}
+          SMM_API_URL: ${{ vars.SMM_API_URL }}
+          DB_PATH: bot.db
+        run: |
+          # Stop the bot cleanly (SIGINT) after 5h50m, then finish the job green.
+          set +e
+          timeout --signal=INT 5h50m python bot.py
+          code=$?
+          echo "bot exited with code $code"
+          # 124 = stopped by timeout (expected). 0 or 130 = clean stop.
+          if [ "$code" -eq 124 ] || [ "$code" -eq 0 ] || [ "$code" -eq 130 ]; then
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Save bot database
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: bot.db
+          key: bot-db-${{ github.run_id }}
